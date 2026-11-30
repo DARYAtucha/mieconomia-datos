@@ -1,0 +1,42 @@
+name: Actualizar tasas
+on:
+  schedule:
+    - cron: '*/15 * * * *'   # cada 15 minutos (GitHub puede tardar un poco más)
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: datos
+  cancel-in-progress: false
+jobs:
+  actualizar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Traer los datos ya publicados (rama datos)
+        uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          ref: datos
+          path: datos-out
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Consultar El Toque
+        env:
+          ELTOQUE_TOKEN: ${{ secrets.ELTOQUE_TOKEN }}
+        run: node scripts/actualizar-tasas.mjs datos-out
+
+      - name: Publicar en la rama datos
+        working-directory: datos-out
+        run: |
+          rm -rf .git
+          git init -q -b datos
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Datos $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" datos
