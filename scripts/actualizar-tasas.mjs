@@ -96,7 +96,6 @@ async function main() {
     for (const f of Object.keys(hist.valores[code])) if (f < limite) delete hist.valores[code][f];
   }
   for (const f of Object.keys(hist.sin_datos)) if (f < limite) delete hist.sin_datos[f];
-  fs.writeFileSync(histPath, JSON.stringify(hist));
 
   // ---- tasas.json ----
   const tasas = {};
@@ -130,6 +129,20 @@ async function main() {
     }
   }
 
+  // ¿Cambió algo desde la última publicación? Si no cambió y la última fue hace menos de 30 minutos, no se publica
+  // (así no se saturan las publicaciones de GitHub Pages cuando el proceso corre cada 5 minutos).
+  const forzar = process.env.FORZAR === '1' || process.env.FORZAR === 'true';
+  let publicar = true;
+  try {
+    const previo = JSON.parse(fs.readFileSync(path.join(OUT, 'tasas.json'), 'utf8'));
+    const mismos = Object.keys(tasas).length === Object.keys(previo.tasas || {}).length &&
+      Object.keys(tasas).every((c) => previo.tasas[c] && previo.tasas[c].valor === tasas[c].valor);
+    const minutos = (ahora - Date.parse(previo.servidor && previo.servidor.actualizado_utc)) / 60000;
+    if (!forzar && mismos && Number.isFinite(minutos) && minutos < 30) publicar = false;
+  } catch { /* primera vez: se publica */ }
+  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `publicar=${publicar}\n`);
+  if (!publicar) { console.log('Sin cambios en las tasas: no se publica.'); return; }
+
   const salida = {
     ok: true,
     fuente: 'El Toque',
@@ -138,6 +151,7 @@ async function main() {
     snapshot,
     desactualizado,
   };
+  fs.writeFileSync(histPath, JSON.stringify(hist));
   fs.writeFileSync(path.join(OUT, 'tasas.json'), JSON.stringify(salida));
 
   // ---- archivos de apoyo ----
