@@ -1,7 +1,7 @@
 name: Actualizar tasas
 on:
   schedule:
-    - cron: '*/15 * * * *'   # cada 15 minutos (GitHub puede tardar un poco más)
+    - cron: '*/5 * * * *'    # cada 5 minutos: es lo más rápido que permite GitHub (puede tardar más en horas de mucha carga)
   workflow_dispatch:
 permissions:
   contents: write
@@ -26,11 +26,14 @@ jobs:
           node-version: 20
 
       - name: Consultar El Toque
+        id: consulta
         env:
           ELTOQUE_TOKEN: ${{ secrets.ELTOQUE_TOKEN }}
+          FORZAR: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
         run: node scripts/actualizar-tasas.mjs datos-out
 
       - name: Publicar en la rama datos
+        if: steps.consulta.outputs.publicar != 'false'
         working-directory: datos-out
         run: |
           rm -rf .git
