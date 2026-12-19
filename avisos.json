@@ -1,0 +1,27 @@
+{
+  "ultimo_id": 4,
+  "actualizado": "2026-12-02T02:05:21.278Z",
+  "avisos": [
+    {
+      "id": 1,
+      "titulo": "Mi EconomIA",
+      "texto": "esto es una prueba",
+      "fecha": 1796077350995,
+      "vence": 1796336550995
+    },
+    {
+      "id": 2,
+      "titulo": "Mi EconomIA",
+      "texto": "rosita bubalu",
+      "fecha": 1796078591623,
+      "vence": 1796337791623
+    },
+    {
+      "id": 4,
+      "titulo": "Mi EconomIA",
+      "texto": "hola dary 1 de diciembre",
+      "fecha": 1796177121278,
+      "vence": 1796184321278
+    }
+  ]
+}
