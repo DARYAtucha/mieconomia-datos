@@ -1,4 +1,4 @@
-// Consulta las tasas de El Toque y publica tasas.json (mismo formato que tu API de Cloudflare).
+// Consulta las tasas de El Toque (API v2) y publica tasas.json (mismo formato que tu API de Cloudflare).
 // Mantiene un historial diario para calcular la variación contra ayer y la gráfica de tendencia.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,8 +7,9 @@ const OUT = process.argv[2] || 'datos-out';
 const TOKEN = (process.env.ELTOQUE_TOKEN || '').trim();
 const DIAS = 7;            // días de la gráfica de tendencia
 const GUARDAR_DIAS = 40;   // días que se conservan en el historial
-const API = 'https://tasas.eltoque.com/v1/trmi';
+const API = 'https://tasas.eltoque.com/v2';
 const CUBA_UTC = -4;       // hora fija de Cuba (UTC-4): no depende del cambio de horario del servidor ni del teléfono
+const ALIAS = { EUR: 'ECU' };   // la app usa ECU para el euro
 
 if (!TOKEN) {
   console.error('Falta el secret ELTOQUE_TOKEN (Settings > Secrets and variables > Actions).');
@@ -28,81 +29,67 @@ const restarDias = (fecha, n) => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const pct = (a, b) => (b > 0 ? Math.round(((a - b) / b) * 10000) / 100 : 0);
 
-// Pide a El Toque las tasas de un día (hora de Cuba). Devuelve null si ese día no hay datos.
-async function pedirDia(fecha) {
-  const url = `${API}?date_from=${encodeURIComponent(fecha + ' 00:00:01')}&date_to=${encodeURIComponent(fecha + ' 23:59:01')}`;
+async function pedir(ruta) {
   for (let intento = 1; intento <= 3; intento++) {
     try {
-      const r = await fetch(url, { headers: { accept: '*/*', Authorization: `Bearer ${TOKEN}` } });
+      const r = await fetch(API + ruta, { headers: { accept: 'application/json', Authorization: `Bearer ${TOKEN}` }, signal: AbortSignal.timeout(20000) });
       if (r.status === 429) throw new Error('429: límite de peticiones de El Toque');
-      if (r.status === 404) return null;
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const j = await r.json();
-      return j && j.tasas && Object.keys(j.tasas).length ? j : null;
+      return await r.json();
     } catch (e) {
       if (intento === 3) throw e;
       await sleep(1500 * intento);
     }
   }
-  return null;
 }
 
 async function main() {
   const ahora = Date.now();
   const hoy = fechaCuba(ahora);
 
-  let fechaDatos = hoy;
-  let actual = await pedirDia(hoy);
-  if (!actual) {               // temprano en la mañana puede no haber tasas del día todavía
-    fechaDatos = restarDias(hoy, 1);
-    actual = await pedirDia(fechaDatos);
-  }
-  if (!actual) throw new Error('El Toque no devolvió tasas');
+  const respuesta = await pedir('/tasas');
+  const actuales = (respuesta.tasas || []).filter((x) => x.moneda && x.moneda !== 'MLC' && Number(x.valor) > 0);
+  if (!actuales.length) throw new Error('El Toque no devolvió tasas');
 
   // ---- historial diario ----
   const histPath = path.join(OUT, 'historial.json');
   let hist = {};
   try { hist = JSON.parse(fs.readFileSync(histPath, 'utf8')); } catch { hist = {}; }
   hist.valores = hist.valores || {};
-  hist.sin_datos = hist.sin_datos || {};
-  const guardar = (code, fecha, v) => {
+  delete hist.sin_datos;   // ya no se usa con la v2
+  const guardar = (moneda, fecha, v) => {
+    const code = ALIAS[moneda] || moneda;
     const n = Number(v);
-    if (!Number.isFinite(n) || n <= 0) return;
+    if (code === 'MLC' || !Number.isFinite(n) || n <= 0) return;
     (hist.valores[code] = hist.valores[code] || {})[fecha] = n;
   };
-  for (const [code, v] of Object.entries(actual.tasas)) guardar(code, fechaDatos, v);
 
-  // completa los días que faltan (la primera vez, o si hubo un hueco); máximo 6 peticiones por ejecución
-  let pedidos = 0;
-  for (let k = 1; k < DIAS && pedidos < 6; k++) {
-    const f = restarDias(hoy, k);
-    if (hist.sin_datos[f]) continue;
-    const falta = Object.keys(actual.tasas).some((c) => !(hist.valores[c] && hist.valores[c][f]));
-    if (!falta) continue;
-    pedidos++;
+  // El histórico de la v2 trae todos los días en una sola petición: se pide una vez al día
+  if (hist.historico_v2 !== hoy) {
     try {
-      const j = await pedirDia(f);
-      if (j) { for (const [code, v] of Object.entries(j.tasas)) guardar(code, f, v); }
-      else hist.sin_datos[f] = true;
+      await sleep(1200);   // máximo 1 petición por segundo
+      const h = await pedir(`/historico?desde=${restarDias(hoy, DIAS - 1)}&hasta=${hoy}`);
+      for (const m of h.monedas || []) for (const d of m.dias || []) guardar(m.moneda, d.fecha, d.valor);
+      hist.historico_v2 = hoy;
     } catch (e) {
-      console.warn(`No se pudo completar ${f}: ${e.message}`);
+      console.warn(`No se pudo traer el histórico: ${e.message}`);
     }
-    await sleep(800);
   }
+  for (const x of actuales) guardar(x.moneda, hoy, x.valor);   // lo actual manda para hoy
 
   // limpia lo viejo
   const limite = restarDias(hoy, GUARDAR_DIAS);
   for (const code of Object.keys(hist.valores)) {
     for (const f of Object.keys(hist.valores[code])) if (f < limite) delete hist.valores[code][f];
   }
-  for (const f of Object.keys(hist.sin_datos)) if (f < limite) delete hist.sin_datos[f];
 
   // ---- tasas.json ----
   const tasas = {};
-  for (const [code, v] of Object.entries(actual.tasas)) {
-    const valor = Number(v);
-    if (!(valor > 0)) continue;
-    const fechas = Object.keys(hist.valores[code] || {}).sort().slice(-DIAS);
+  for (const x of actuales) {
+    const code = ALIAS[x.moneda] || x.moneda;
+    const valor = Number(x.valor);
+    const desde = restarDias(hoy, DIAS - 1);
+    const fechas = Object.keys(hist.valores[code] || {}).filter((f) => f >= desde && f <= hoy).sort();
     const serie = fechas.map((f) => ({ fecha: f, valor: hist.valores[code][f] }));
     const ayer = serie.length >= 2 ? serie[serie.length - 2].valor : 0;
     const primero = serie.length >= 2 ? serie[0].valor : 0;
@@ -113,21 +100,12 @@ async function main() {
       cambio_periodo_pct: cambioPeriodo,
       tendencia: cambioPeriodo > 0.05 ? 'sube' : cambioPeriodo < -0.05 ? 'baja' : 'estable',
       serie,
+      nombre: x.nombre,
+      tipo: x.tipo,
     };
   }
 
-  // antigüedad de los datos de El Toque (si traen su propia hora)
-  let desactualizado = false;
-  let snapshot = null;
-  const { hour, minutes, seconds } = actual;
-  if ([hour, minutes, seconds].every((x) => Number.isFinite(Number(x)))) {
-    snapshot = { fecha: actual.date || fechaDatos, hora: `${pad(hour)}:${pad(minutes)}:${pad(seconds)}` };
-    const [y, m, d] = String(snapshot.fecha).slice(0, 10).split('-').map(Number);
-    if (y && m && d) {
-      const instante = Date.UTC(y, m - 1, d, Number(hour), Number(minutes), Number(seconds)) - CUBA_UTC * 3600e3;
-      desactualizado = ahora - instante > 18 * 3600e3;
-    }
-  }
+  const snapshot = { fecha: hoy, hora: horaCuba(ahora) };
 
   // ¿Cambió algo desde la última publicación? Si no cambió y la última fue hace menos de 30 minutos, no se publica
   // (así no se saturan las publicaciones de GitHub Pages cuando el proceso corre cada 5 minutos).
@@ -146,10 +124,11 @@ async function main() {
   const salida = {
     ok: true,
     fuente: 'El Toque',
+    version_api: 'v2',
     tasas,
     servidor: { hora_cuba: horaCuba(ahora), fecha_cuba: hoy, actualizado_utc: new Date(ahora).toISOString() },
     snapshot,
-    desactualizado,
+    desactualizado: false,
   };
   fs.writeFileSync(histPath, JSON.stringify(hist));
   fs.writeFileSync(path.join(OUT, 'tasas.json'), JSON.stringify(salida));
