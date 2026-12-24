@@ -2,6 +2,7 @@
 // Mantiene un historial diario para calcular la variación contra ayer y la gráfica de tendencia.
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 
 const OUT = process.argv[2] || 'datos-out';
 const TOKEN = (process.env.ELTOQUE_TOKEN || '').trim();
@@ -107,6 +108,34 @@ async function main() {
 
   const snapshot = { fecha: hoy, hora: horaCuba(ahora) };
 
+  // ---- BCC (oficial) ----
+  let bcc = null;
+  try {
+    await sleep(1200);
+    bcc = (await pedir('/tasas-formales')).oficial_bcc || null;
+  } catch (e) {
+    console.warn(`No se pudo traer el BCC: ${e.message}`);
+    try { bcc = JSON.parse(fs.readFileSync(path.join(OUT, 'tasas.json'), 'utf8')).bcc || null; } catch { bcc = null; }
+  }
+
+  // ---- imágenes de referencias nuevas (carpeta imagenes/) y códigos USSD (ussd.json) ----
+  const imagenes = [];
+  fs.rmSync(path.join(OUT, 'imagenes'), { recursive: true, force: true });
+  fs.mkdirSync(path.join(OUT, 'imagenes'), { recursive: true });
+  if (fs.existsSync('imagenes')) {
+    for (const f of fs.readdirSync('imagenes').sort()) {
+      if (!/^[A-Za-z0-9_-]{2,20}\.(png|jpg|jpeg|webp)$/i.test(f)) continue;
+      const datos = fs.readFileSync(path.join('imagenes', f));
+      fs.writeFileSync(path.join(OUT, 'imagenes', f), datos);
+      imagenes.push({ archivo: f, sha: crypto.createHash('sha1').update(datos).digest('hex').slice(0, 12) });
+    }
+  }
+  const manifiesto = JSON.stringify({ imagenes });
+  const leer = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
+  const extrasCambiaron = leer(path.join(OUT, 'imagenes.json')) !== manifiesto || leer('ussd.json') !== leer(path.join(OUT, 'ussd.json'));
+  fs.writeFileSync(path.join(OUT, 'imagenes.json'), manifiesto);
+  if (leer('ussd.json')) fs.writeFileSync(path.join(OUT, 'ussd.json'), leer('ussd.json'));
+
   // ¿Cambió algo desde la última publicación? Si no cambió y la última fue hace menos de 30 minutos, no se publica
   // (así no se saturan las publicaciones de GitHub Pages cuando el proceso corre cada 5 minutos).
   const forzar = process.env.FORZAR === '1' || process.env.FORZAR === 'true';
@@ -116,7 +145,7 @@ async function main() {
     const mismos = Object.keys(tasas).length === Object.keys(previo.tasas || {}).length &&
       Object.keys(tasas).every((c) => previo.tasas[c] && previo.tasas[c].valor === tasas[c].valor);
     const minutos = (ahora - Date.parse(previo.servidor && previo.servidor.actualizado_utc)) / 60000;
-    if (!forzar && mismos && Number.isFinite(minutos) && minutos < 30) publicar = false;
+    if (!forzar && !extrasCambiaron && mismos && Number.isFinite(minutos) && minutos < 30) publicar = false;
   } catch { /* primera vez: se publica */ }
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `publicar=${publicar}\n`);
   if (!publicar) { console.log('Sin cambios en las tasas: no se publica.'); return; }
@@ -126,6 +155,7 @@ async function main() {
     fuente: 'El Toque',
     version_api: 'v2',
     tasas,
+    bcc,
     servidor: { hora_cuba: horaCuba(ahora), fecha_cuba: hoy, actualizado_utc: new Date(ahora).toISOString() },
     snapshot,
     desactualizado: false,
