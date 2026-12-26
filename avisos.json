@@ -1,0 +1,13 @@
+{
+  "ultimo_id": 5,
+  "actualizado": "2026-12-23T01:17:25.396Z",
+  "avisos": [
+    {
+      "id": 5,
+      "titulo": "Hola a todos",
+      "texto": "Mi gente voy a trabajar en la API de la APP, estara fuera de servicio la extraccion de tasas de cambio, y cuando termine sera obligatorio actualizar a la v11.20 , les digo cuando este REDY para que me escriban. Manda captura si esta notificacion te llego...",
+      "fecha": 1797988645396,
+      "vence": 1798247845396
+    }
+  ]
+}
