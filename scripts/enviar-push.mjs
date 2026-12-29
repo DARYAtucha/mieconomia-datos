@@ -57,9 +57,9 @@ const r = await fetch(`https://fcm.googleapis.com/v1/projects/${cuenta.project_i
   body: JSON.stringify({
     message: {
       topic: TEMA,
-      notification: { title: aviso.titulo, body: aviso.texto },
-      data: { aviso_id: String(aviso.id), titulo: aviso.titulo, texto: aviso.texto },
-      android: { priority: 'HIGH', ttl: `${ttl}s`, notification: { tag: `aviso-${aviso.id}` } },
+      // Solo datos: así la app siempre se entera, anota el aviso y no lo repite
+      data: { aviso_id: String(aviso.id), title: aviso.titulo, body: aviso.texto },
+      android: { priority: 'HIGH', ttl: `${ttl}s` },
     },
   }),
 });
