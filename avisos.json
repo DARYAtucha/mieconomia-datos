@@ -1,0 +1,27 @@
+{
+  "ultimo_id": 11,
+  "actualizado": "2027-01-01T01:26:45.015Z",
+  "avisos": [
+    {
+      "id": 8,
+      "titulo": "Mi EconomIA",
+      "texto": "hola",
+      "fecha": 1798510906503,
+      "vence": 1798770106503
+    },
+    {
+      "id": 10,
+      "titulo": "💱 Tasas al día",
+      "texto": "Ya puedes revisar las tasas de cambio actualizadas.",
+      "fecha": 1798567622372,
+      "vence": 1798826822372
+    },
+    {
+      "id": 11,
+      "titulo": "🎉  Feliz año",
+      "texto": "Feliz año nuevo mi gente, pásenla bien y miles de bendiciones para el nuevo año...",
+      "fecha": 1798766805015,
+      "vence": 1799026005015
+    }
+  ]
+}
